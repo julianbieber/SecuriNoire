@@ -4,23 +4,21 @@ use bevy::{
     feathers::{FeathersPlugins, dark_theme::create_dark_theme, theme::UiTheme},
     prelude::*,
 };
+use bevy_rand::{plugin::EntropyPlugin, prelude::WyRand};
 
-use crate::{escape::EscapePlugin, screens::ScreenPlugin, tooltip::TooltipPlugin};
+use crate::screens::ScreenPlugin;
 
-mod escape;
-mod gameplay;
+mod level1;
 mod main_screen;
 mod screens;
-mod tooltip;
 
 fn main() -> AppExit {
     App::new()
         .add_plugins((
             DefaultPlugins,
             FeathersPlugins,
-            EscapePlugin,
-            TooltipPlugin,
             ScreenPlugin,
+            EntropyPlugin::<WyRand>::default(),
         ))
         .insert_resource(UiTheme(create_dark_theme()))
         .run()
