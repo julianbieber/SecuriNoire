@@ -3,21 +3,20 @@ use bevy::{
     state::{app::AppExtStates, state::States},
 };
 
-use crate::{gameplay::GameplayPlugin, main_screen::MainScreenPlugin};
+use crate::{level1::Level1Plugin, main_screen::MainScreenPlugin};
 
 pub struct ScreenPlugin;
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<Screen>();
-        app.add_plugins((MainScreenPlugin, GameplayPlugin));
+        app.add_plugins((MainScreenPlugin, Level1Plugin));
     }
 }
 
 #[derive(States, Clone, Copy, Eq, PartialEq, Hash, Debug, Default)]
 pub enum Screen {
     #[default]
-    Main,
-    Help,
-    Gameplay,
+    LevelSelect,
+    Level1,
 }

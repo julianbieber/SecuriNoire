@@ -7,6 +7,10 @@ edition = "2024"
 bevy = {version = "0.20", features = [
     "bevy_feathers"
 ]}
+rand_core = "0.10"
+bevy_rand = { version = "0.16", features = ["chacha20", "wyrand"] }
+[target.'cfg(all(target_family = "wasm", any(target_os = "unknown", target_os = "none")))'.dependencies]
+bevy_rand = { version = "0.16", features = ["chacha20", "wyrand", "wasm_js"] }
 # Set max log levels. This helps avoid unwanted low-severity log spam, which can affect performance.
 log = { version = "0.4", features = [
     "max_level_debug",
