@@ -11,8 +11,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  changes:
+    name: Detech changed files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      format: ${{ steps.filter.outputs.format }}
+      build:  ${{ steps.filter.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            format:
+              - '**/*.rs'
+              - '**/Cargo.toml'
+              - '**/rustfmt.toml'
+              - '**/.rustfmt.toml'
+              - 'rust-toolchain*'
+              - 'Justfile'
+              - '.github/workflows/ci.yaml'
+
+            build:
+              - '**/*.rs'
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - '.cargo/**'
+              - '**/clippy.toml'
+              - '**/.clippy.toml'
+              - 'rust-toolchain*'
+              - 'Justfile'
+              - '.github/workflows/ci.yaml'
   # Check formatting.
   format:
+    needs: changes
+    if: needs.changes.outputs.format == 'true'
     name: Format
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -30,6 +67,8 @@ jobs:
 
   # Check documentation.
   docs:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Docs
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -58,6 +97,8 @@ jobs:
 
   # Run Clippy lints.
   clippy-lints:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Clippy lints
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -69,7 +110,7 @@ jobs:
 
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
-      
+
 
       - name: Restore Rust cache
         id: cache
@@ -87,6 +128,8 @@ jobs:
 
   # Run Bevy lints.
   bevy-lints:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Bevy lints
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -118,6 +161,8 @@ jobs:
 
   # Run tests.
   tests:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -145,6 +190,8 @@ jobs:
 
   # Check that the web build compiles.
   check-web:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: Check web
     runs-on: ubuntu-latest
     timeout-minutes: 20
