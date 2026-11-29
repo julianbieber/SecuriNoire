@@ -5,14 +5,23 @@ use bevy::{
     prelude::*,
 };
 use bevy_rand::{plugin::EntropyPlugin, prelude::WyRand};
+use clap::Parser;
 
 use crate::screens::ScreenPlugin;
 
 mod level1;
+mod level_spectre;
 mod main_screen;
 mod screens;
 
+#[derive(Parser)]
+struct CliArgs {
+    #[arg(long)]
+    level: Option<u32>,
+}
+
 fn main() -> AppExit {
+    let args = CliArgs::parse();
     App::new()
         .add_plugins((
             DefaultPlugins,
@@ -21,5 +30,11 @@ fn main() -> AppExit {
             EntropyPlugin::<WyRand>::default(),
         ))
         .insert_resource(UiTheme(create_dark_theme()))
+        .insert_resource(CliArgsResource { args })
         .run()
+}
+
+#[derive(Resource)]
+pub struct CliArgsResource {
+    args: CliArgs,
 }
