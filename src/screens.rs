@@ -3,14 +3,16 @@ use bevy::{
     state::{app::AppExtStates, state::States},
 };
 
-use crate::{level1::Level1Plugin, main_screen::MainScreenPlugin};
+use crate::{
+    level_spectre::LevelSpectrePlugin, level1::Level1Plugin, main_screen::MainScreenPlugin,
+};
 
 pub struct ScreenPlugin;
 
 impl Plugin for ScreenPlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<Screen>();
-        app.add_plugins((MainScreenPlugin, Level1Plugin));
+        app.add_plugins((MainScreenPlugin, Level1Plugin, LevelSpectrePlugin));
     }
 }
 
@@ -19,4 +21,5 @@ pub enum Screen {
     #[default]
     LevelSelect,
     Level1,
+    LevelSpectre,
 }

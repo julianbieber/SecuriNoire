@@ -11,6 +11,7 @@ impl Plugin for Level1Plugin {
 }
 
 fn start(mut commands: Commands) {
+    commands.spawn((Camera2d::default(), DespawnOnExit(Screen::Level1)));
     commands.spawn_scene(bsn! {
         Node {
             position_type: PositionType::Absolute,
