@@ -60,6 +60,20 @@ fn window(uv: vec2f) -> bool {
     }
 }
 
+fn hash(p: vec2f) -> f32 {
+    let s = dot(fract(sin((p+vec2f(12.3213, 123.1232))*21331.123123)), fract(sin((p+vec2f(3242.321378768, 3.123283268))*81371.1231238)));
+    return s;
+}
+
+fn droplet(uv: vec2f) -> bool {
+    var p = ((uv - 0.5) * 2.0).yx;
+    if length(sin(uv + window_material.time)) < hash(p){
+        return true;
+    } else {
+        return false;
+    }
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     // generate a PbrInput struct from the StandardMaterial bindings
@@ -67,6 +81,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let in_window =window(in.uv);
     if in_window {
         pbr_input.material.base_color = vec4f(0.1, 0.1, 0.1, 1.0);
+        if droplet(in.uv) {
+            pbr_input.material.base_color = vec4f(0.5, 0.7,0.8,1.0);
+        }
     }
 
     // alpha discard
