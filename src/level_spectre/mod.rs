@@ -4,7 +4,8 @@ use bevy::{
     render::render_resource::AsBindGroup,
 };
 
-use crate::screens::Screen;
+use crate::{level_spectre::dialogue::DialoguePlugin, screens::Screen};
+mod dialogue;
 
 pub struct LevelSpectrePlugin;
 
@@ -14,9 +15,15 @@ impl Plugin for LevelSpectrePlugin {
             .add_plugins(MaterialPlugin::<
                 ExtendedMaterial<StandardMaterial, WindowMaterial>,
             >::default())
+            .add_plugins(DialoguePlugin)
             .add_systems(OnEnter(Screen::LevelSpectre), init_state)
-            .add_systems(OnEnter(SpectreStates::Story), setup_story);
+            .add_systems(OnEnter(SpectreStates::Story), setup_story)
+            .add_systems(OnExit(Screen::LevelSpectre), leave_level);
     }
+}
+
+fn leave_level(mut next: ResMut<NextState<SpectreStates>>) {
+    next.set(SpectreStates::None);
 }
 
 #[derive(States, Clone, Copy, Eq, PartialEq, Hash, Debug, Default)]
@@ -38,22 +45,27 @@ fn setup_story(mut commands: Commands, time: Res<Time>) {
         Mesh3d(asset_value(Cuboid::new(10.0, 1.0, 10.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::BLACK))
         Transform::from_translation(Vec3::Y * -5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(10.0, 1.0, 10.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::BLACK))
         Transform::from_translation(Vec3::Y * 5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(1.0, 10.0, 10.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::BLACK))
         Transform::from_translation(Vec3::X * 5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(1.0, 10.0, 10.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::BLACK))
         Transform::from_translation(Vec3::X * -5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(10.0, 10.0, 1.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::BLACK))
         Transform::from_translation(Vec3::Z * 5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(10.0, 10.0, 1.0)))
         MeshMaterial3d<ExtendedMaterial<StandardMaterial, WindowMaterial>>(asset_value(ExtendedMaterial{
@@ -61,17 +73,19 @@ fn setup_story(mut commands: Commands, time: Res<Time>) {
             extension: WindowMaterial::new(&time)
         }))
         Transform::from_translation(Vec3::Z * -5.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         Mesh3d(asset_value(Cuboid::new(10.0, 10.0, 1.0)))
         MeshMaterial3d<StandardMaterial>(asset_value(Color::WHITE))
         Transform::from_translation(Vec3::Z * -9.0)
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
         --
         PointLight{
             radius: 2.0,
             color: Color::srgb(0.4, 0.2, 0.2)
         }
         Transform::from_translation(Vec3::new(2.0, 2.0, -8.0))
-
+        DespawnOnExit::<SpectreStates>(SpectreStates::Story)
     });
 }
 
