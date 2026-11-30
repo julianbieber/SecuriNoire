@@ -18,6 +18,7 @@ impl Plugin for LevelSpectrePlugin {
             .add_plugins(DialoguePlugin)
             .add_systems(OnEnter(Screen::LevelSpectre), init_state)
             .add_systems(OnEnter(SpectreStates::Story), setup_story)
+            .add_systems(Update, update_time.run_if(in_state(SpectreStates::Story)))
             .add_systems(OnExit(Screen::LevelSpectre), leave_level);
     }
 }
@@ -37,6 +38,18 @@ pub enum SpectreStates {
 
 fn init_state(mut next: ResMut<NextState<SpectreStates>>) {
     next.set(SpectreStates::Story);
+}
+
+fn update_time(
+    time: Res<Time>,
+    handles: Query<&MeshMaterial3d<ExtendedMaterial<StandardMaterial, WindowMaterial>>>,
+    mut materials: ResMut<Assets<ExtendedMaterial<StandardMaterial, WindowMaterial>>>,
+) {
+    for h in &handles {
+        if let Some(mut m) = materials.get_mut(h.id()) {
+            m.extension.time = time.elapsed_secs();
+        }
+    }
 }
 
 fn setup_story(mut commands: Commands, time: Res<Time>) {
