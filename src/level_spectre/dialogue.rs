@@ -12,7 +12,7 @@ impl Plugin for DialoguePlugin {
             .add_systems(OnEnter(SpectreStates::Story), create_dialogue)
             .add_systems(
                 FixedUpdate,
-                update_text.run_if(in_state(SpectreStates::Story)),
+                (update_text, next_dialogue).run_if(in_state(SpectreStates::Story)),
             );
     }
 }
@@ -24,49 +24,76 @@ struct DialogueBoxMarker {
     timer: Timer,
 }
 
-impl DialogueBoxMarker {
-    fn new() -> Self {
-        Self {
-            current: Default::default(),
-            in_current: Default::default(),
-            timer: Timer::new(Duration::from_millis(2400), TimerMode::Repeating),
-        }
-    }
-}
+#[derive(Component, FromTemplate)]
+struct DialogueWhoMarker;
 
 fn create_dialogue(mut commands: Commands) {
     commands.spawn_scene(bsn! {
         Node {
             position_type: PositionType::Absolute,
             bottom: px(120),
-            width: percent(100),
+            width: percent(80),
             justify_content: JustifyContent::Center,
         }
         DespawnOnExit<SpectreStates>(SpectreStates::Story)
         Children [
+            Node{
+                width: percent(25),
+                margin: {percent(2).right()},
+            }
             Text("")
-            DialogueBoxMarker::new()
+            TextLayout { justify: Justify::Right }
+            DialogueWhoMarker
+            --
+            Node{
+                width: percent(70),
+            }
+            Text("")
+            DialogueBoxMarker{
+                timer: Timer::new(Duration::from_millis(100), TimerMode::Repeating)
+            }
+
         ]
     });
 }
 
+fn next_dialogue(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut text: Single<&mut DialogueBoxMarker>,
+    story: Res<StoryDialgue>,
+) {
+    if keys.just_pressed(KeyCode::Enter) {
+        text.current += 1;
+        text.current = text.current.min(story.blocks.len() - 1);
+        text.in_current = 0;
+    }
+}
+
 fn update_text(
     mut text: Single<(&mut Text, &mut DialogueBoxMarker)>,
+    mut who: Single<(&mut Text, &DialogueWhoMarker), Without<DialogueBoxMarker>>,
     story: Res<StoryDialgue>,
     time: Res<Time>,
 ) {
     let current = &story.blocks[text.1.current];
-    text.0.0 = current
+    let n = text.1.in_current;
+    let end = current
         .text
-        .split(" ")
-        .take(dbg!(text.1.in_current) + 1)
-        .collect::<String>();
-    dbg!(text.1.timer.duration());
+        .match_indices(' ')
+        .nth(n)
+        .map_or(current.text.len(), |(i, _)| i);
+
+    text.0.0.clear();
+    text.0.0.push_str(&current.text[..end]);
+
     text.1.timer.tick(time.delta());
     if text.1.timer.just_finished() {
         text.1.timer.reset();
         text.1.in_current += 1;
     }
+
+    who.0.0.clear();
+    who.0.0.push_str(current.who);
 }
 
 #[derive(Resource)]
