@@ -64,6 +64,9 @@ fn window(uv: vec2f) -> bool {
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     // generate a PbrInput struct from the StandardMaterial bindings
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    if window(in.uv) {
+        pbr_input.material.base_color = vec4f(0.1, 0.1, 0.1, 0.0);
+    }
 
     // alpha discard
     pbr_input.material.base_color = alpha_discard(
@@ -82,9 +85,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
 
-    if window(in.uv) {
-        out.color += 0.1;
-    }
 }
 
     return out;

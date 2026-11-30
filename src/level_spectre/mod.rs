@@ -61,6 +61,12 @@ fn setup_story(mut commands: Commands, time: Res<Time>) {
             extension: WindowMaterial::new(&time)
         }))
         Transform::from_translation(Vec3::Z * -5.0)
+        --
+        PointLight{
+            radius: 120.0,
+            color: Color::srgb(1.4, 1.2, 1.2)
+        }
+        Transform::from_translation(Vec3::new(00.0, 0.0, -8.0))
 
     });
 }
@@ -95,7 +101,7 @@ impl MaterialExtension for WindowMaterial {
     }
 
     fn alpha_mode() -> Option<AlphaMode> {
-        None
+        Some(AlphaMode::Blend)
     }
 
     fn prepass_fragment_shader() -> bevy::shader::ShaderRef {
