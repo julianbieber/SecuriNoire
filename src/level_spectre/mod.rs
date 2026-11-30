@@ -62,11 +62,15 @@ fn setup_story(mut commands: Commands, time: Res<Time>) {
         }))
         Transform::from_translation(Vec3::Z * -5.0)
         --
+        Mesh3d(asset_value(Cuboid::new(10.0, 10.0, 1.0)))
+        MeshMaterial3d<StandardMaterial>(asset_value(Color::WHITE))
+        Transform::from_translation(Vec3::Z * -9.0)
+        --
         PointLight{
-            radius: 120.0,
-            color: Color::srgb(1.4, 1.2, 1.2)
+            radius: 2.0,
+            color: Color::srgb(0.4, 0.2, 0.2)
         }
-        Transform::from_translation(Vec3::new(00.0, 0.0, -8.0))
+        Transform::from_translation(Vec3::new(2.0, 2.0, -8.0))
 
     });
 }
