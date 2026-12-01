@@ -74,6 +74,7 @@ fn update_text(
     mut who: Single<(&mut Text, &DialogueWhoMarker), Without<DialogueBoxMarker>>,
     story: Res<StoryDialgue>,
     time: Res<Time>,
+    mut next: ResMut<NextState<SpectreStates>>,
 ) {
     let current = &story.blocks[text.1.current];
     let n = text.1.in_current;
@@ -94,6 +95,10 @@ fn update_text(
 
     who.0.0.clear();
     who.0.0.push_str(current.who);
+
+    if end == current.text.len() && text.1.current == story.blocks.len() - 1 {
+        next.set(SpectreStates::Puzzle);
+    }
 }
 
 #[derive(Resource)]
