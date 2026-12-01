@@ -65,9 +65,21 @@ fn hash(p: vec2f) -> f32 {
     return s;
 }
 
+fn gyroid(p: vec2f) -> f32 {
+    return dot(sin(p), p.yx);
+}
+
+fn repeated(p: vec2f, s: vec2f) -> vec2f {
+    return p - s*round(p/s);
+    
+}
+
 fn droplet(uv: vec2f) -> bool {
-    var p = ((uv - 0.5) * 2.0).yx;
-    if length(sin(uv + window_material.time)) < hash(p){
+    var p = ((uv - 0.5) * 2.0);
+    p += gyroid(uv*3.0);
+    var repeated_p = repeated(p+vec2f(0.0, window_material.time*0.1), vec2f(0.05, 0.1)+hash(uv.yx)*0.2); 
+
+    if length(repeated_p) - 0.01 < 0.01 {
         return true;
     } else {
         return false;
