@@ -130,6 +130,11 @@ struct PredictorMarble {
     value: u8,
 }
 
+#[derive(Component, FromTemplate)]
+struct MemorySlot {
+    index: u8,
+}
+
 fn predictor_marble_track() -> impl Scene {
     let main_mesh = predictor_marble_track_mesh();
     let vertices = main_mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
@@ -166,48 +171,88 @@ fn predictor_marble_track() -> impl Scene {
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 0
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-8.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 1
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-7.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 2
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-6.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 3
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-5.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 4
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-4.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 5
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-3.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 6
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(-2.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 7
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(0.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * -0.33))
             Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
@@ -217,6 +262,8 @@ fn predictor_marble_track() -> impl Scene {
             PredictorTrackGate {
                 open_on: true
             }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(1.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * 0.33))
             Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
@@ -226,6 +273,8 @@ fn predictor_marble_track() -> impl Scene {
             PredictorTrackGate {
                 open_on: false
             }
+            CollisionEventsEnabled
+            on(marble_reached_slot)
             --
             Transform::from_translation(Vec3::new(1.0, -1.5, 0.0))
             // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
@@ -243,22 +292,57 @@ fn predictor_marble_track() -> impl Scene {
 fn eval_if(
     event: On<CollisionStart>,
     marble: Query<&PredictorMarble>,
-    gates: Query<(Entity, &PredictorTrackGate)>,
+    mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+    mut slots: Query<(Entity, &MemorySlot, &mut Visibility), Without<PredictorTrackGate>>,
     mut commands: Commands,
 ) {
     if let Ok(marble) = marble.get(event.collider2) {
         if marble.value < 8 {
-            if let Some(gate) = gates.iter().find(|v| v.1.open_on) {
+            if let Some(mut gate) = gates.iter_mut().find(|v| v.1.open_on) {
+                *gate.2 = Visibility::Hidden;
                 let _ = commands
                     .get_entity(gate.0)
-                    .map(|mut v| v.despawn())
+                    .map(|mut v| {
+                        v.insert(Sensor);
+                    })
                     .map_err(|e| warn!(error =? e, "Error"));
+            }
+
+            if let Some(mut matching_slot) = slots.iter_mut().find(|s| s.1.index == marble.value) {
+                *matching_slot.2 = Visibility::Hidden;
             }
         } else {
             if let Some(gate) = gates.iter().find(|v| !v.1.open_on) {
                 let _ = commands
                     .get_entity(gate.0)
                     .map(|mut v| v.despawn())
+                    .map_err(|e| warn!(error =? e, "Error"));
+            }
+        }
+    }
+}
+
+fn marble_reached_slot(
+    event: On<CollisionStart>,
+    mut slots: Query<(Entity, &MemorySlot, &mut Visibility), Without<PredictorTrackGate>>,
+    marble: Single<(Entity, &PredictorMarble)>,
+    mut commands: Commands,
+    mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+) {
+    if let Ok(mut slot) = slots.get_mut(event.collider1) {
+        if marble.1.value == slot.1.index {
+            let _ = commands
+                .get_entity(marble.0)
+                .map(|mut v| v.despawn())
+                .map_err(|e| warn!(error =? e, "Error"));
+            *slot.2 = Visibility::Inherited;
+            for mut g in &mut gates {
+                *g.2 = Visibility::Inherited;
+                let _ = commands
+                    .get_entity(g.0)
+                    .map(|mut v| {
+                        v.remove::<Sensor>();
+                    })
                     .map_err(|e| warn!(error =? e, "Error"));
             }
         }
