@@ -285,6 +285,14 @@ fn predictor_marble_track() -> impl Scene {
             CollisionEventsEnabled
             on(eval_if)
             --
+            Transform::from_translation(Vec3::new(3.0, -5.99, 0.0))
+            // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
+            // MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.5, 0.4, 0.7)))
+            Collider::rectangle(2.0, 2.0)
+            RigidBody::Static
+            Sensor
+            CollisionEventsEnabled
+            on(eval_not_if_reached)
         ]
     }
 }
@@ -312,13 +320,37 @@ fn eval_if(
                 *matching_slot.2 = Visibility::Hidden;
             }
         } else {
-            if let Some(gate) = gates.iter().find(|v| !v.1.open_on) {
+            if let Some(mut gate) = gates.iter_mut().find(|v| !v.1.open_on) {
+                *gate.2 = Visibility::Hidden;
                 let _ = commands
                     .get_entity(gate.0)
-                    .map(|mut v| v.despawn())
+                    .map(|mut v| {
+                        v.insert(Sensor);
+                    })
                     .map_err(|e| warn!(error =? e, "Error"));
             }
         }
+    }
+}
+
+fn eval_not_if_reached(
+    _: On<CollisionStart>,
+    marble: Single<(Entity, &PredictorMarble)>,
+    mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+    mut commands: Commands,
+) {
+    let _ = commands
+        .get_entity(marble.0)
+        .map(|mut v| v.despawn())
+        .map_err(|e| warn!(error =? e, "Error"));
+    for mut g in &mut gates {
+        *g.2 = Visibility::Inherited;
+        let _ = commands
+            .get_entity(g.0)
+            .map(|mut v| {
+                v.remove::<Sensor>();
+            })
+            .map_err(|e| warn!(error =? e, "Error"));
     }
 }
 
