@@ -1,3 +1,5 @@
+use std::f32::consts::PI;
+
 use avian2d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::Indices;
@@ -22,13 +24,6 @@ fn setup_puzzle(mut commands: Commands, mut gravity: ResMut<Gravity>) {
     commands.spawn_scene(predictor_marble_track());
     commands.spawn_scene(probe_marble_track());
     commands.spawn_scene(secret_submit_input());
-    commands.spawn_scene(bsn! {
-        Mesh2d(asset_value(Circle::new(10.0)))
-        MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.3, 0.2, 0.1)))
-        Collider::circle(10.0)
-        RigidBody::Dynamic
-        Transform::from_translation(Vec3::new(40.0, 200.0, 0.0))
-    });
 }
 fn leave_puzzle(mut gravity: ResMut<Gravity>) {
     gravity.0 = Gravity::default().0;
@@ -50,19 +45,36 @@ fn predictor_marble_input() -> impl Scene {
             left: px(10),
             width: px(100),
             height: px(40),
+            flex_direction: FlexDirection::Column
         }
         PredictorMarbleInput
         Children[
-            Button
-            ImageNode{color: Color::BLACK}
-            on(decrement_button)
+            Node {
+                flex_direction: FlexDirection::Row
+                height: px(20),
+            }
+            Children[
+                Button
+                ImageNode{color: Color::BLACK}
+                on(decrement_button)
+                --
+                PredictorMarbleText
+                Text("0")
+                --
+                Button
+                ImageNode{color: Color::BLACK}
+                on(increment_button)
+            ]
             --
-            PredictorMarbleText
-            Text("0")
-            --
-            Button
-            ImageNode{color: Color::BLACK}
-            on(increment_button)
+            Node{
+                flex_direction: FlexDirection::Row
+                height: px(20),
+            }
+            Children[
+                Button
+                ImageNode{color: Color::srgb(0.3, 0.2, 0.9)}
+                on(spawn_marble)
+            ]
         ]
     }
 }
@@ -88,6 +100,34 @@ fn increment_button(
         let v = marble_state.value;
         text.0 = format!("{v}");
     }
+}
+
+fn spawn_marble(
+    _: On<Activate>,
+    mut commands: Commands,
+    marble: Query<(), With<PredictorMarble>>,
+    current_value: Single<&PredictorMarbleInput>,
+) {
+    if marble.is_empty() {
+        commands.spawn_scene(bsn! {
+            Mesh2d(asset_value(Circle::new(10.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.3, 0.2, 0.1)))
+            Collider::circle(10.0)
+            RigidBody::Dynamic
+            Transform::from_translation(Vec3::new(40.0, 200.0, 0.0))
+            PredictorMarble{value: {current_value.value}}
+        });
+    }
+}
+
+#[derive(Component, FromTemplate)]
+struct PredictorTrackGate {
+    open_on: bool,
+}
+
+#[derive(Component, FromTemplate)]
+struct PredictorMarble {
+    value: u8,
 }
 
 fn predictor_marble_track() -> impl Scene {
@@ -168,7 +208,60 @@ fn predictor_marble_track() -> impl Scene {
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(0.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * -0.33))
+            Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
+            Collider::rectangle(2.4, 0.1)
+            RigidBody::Static
+            PredictorTrackGate {
+                open_on: true
+            }
+            --
+            Transform::from_translation(Vec3::new(1.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * 0.33))
+            Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
+            Collider::rectangle(2.4, 0.1)
+            RigidBody::Static
+            PredictorTrackGate {
+                open_on: false
+            }
+            --
+            Transform::from_translation(Vec3::new(1.0, -1.5, 0.0))
+            // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
+            // MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.5, 0.4, 0.7)))
+            Collider::rectangle(2.0, 2.0)
+            RigidBody::Static
+            Sensor
+            CollisionEventsEnabled
+            on(eval_if)
+            --
         ]
+    }
+}
+
+fn eval_if(
+    event: On<CollisionStart>,
+    marble: Query<&PredictorMarble>,
+    gates: Query<(Entity, &PredictorTrackGate)>,
+    mut commands: Commands,
+) {
+    if let Ok(marble) = marble.get(event.collider2) {
+        if marble.value < 8 {
+            if let Some(gate) = gates.iter().find(|v| v.1.open_on) {
+                let _ = commands
+                    .get_entity(gate.0)
+                    .map(|mut v| v.despawn())
+                    .map_err(|e| warn!(error =? e, "Error"));
+            }
+        } else {
+            if let Some(gate) = gates.iter().find(|v| !v.1.open_on) {
+                let _ = commands
+                    .get_entity(gate.0)
+                    .map(|mut v| v.despawn())
+                    .map_err(|e| warn!(error =? e, "Error"));
+            }
+        }
     }
 }
 
