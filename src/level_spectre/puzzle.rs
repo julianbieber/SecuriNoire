@@ -1,12 +1,12 @@
 use std::f32::consts::PI;
 
 use avian2d::prelude::*;
-use bevy::asset::RenderAssetUsages;
 use bevy::mesh::Indices;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::level_spectre::SpectreStates;
+use crate::level_spectre::puzzle_mesh::predictor_marble_track_mesh;
 
 pub struct PuzzlePlugin;
 
@@ -22,6 +22,7 @@ fn setup_puzzle(mut commands: Commands, mut gravity: ResMut<Gravity>) {
     commands.spawn((Camera2d::default(), DespawnOnExit(SpectreStates::Puzzle)));
     commands.spawn_scene(predictor_marble_input());
     commands.spawn_scene(predictor_marble_track());
+    commands.spawn_scene(predictor_marble_track_mirror());
     commands.spawn_scene(probe_marble_track());
     commands.spawn_scene(secret_submit_input());
 }
@@ -297,6 +298,7 @@ fn predictor_marble_track() -> impl Scene {
     }
 }
 
+/// we spawn the marble on the predicted side and once that one moved to the end of one side, we open the correct gate
 fn eval_if(
     event: On<CollisionStart>,
     marble: Query<&PredictorMarble>,
@@ -389,73 +391,120 @@ fn secret_submit_input() -> impl Scene {
     bsn! {}
 }
 
-fn v(x: f32, y: f32) -> Vec2 {
-    Vec2::new(x, y)
-}
-
-fn predictor_marble_track_mesh() -> Mesh {
-    let mut points = Vec::new();
-    // first section
-    points.push(v(-10.0, 10.0));
-    points.push(v(-2.0, 10.0));
-    points.push(v(0.0, 5.0));
-    points.push(v(0.0, 0.0));
-    points.push(v(-2.0, -5.0));
-    points.push(v(-10.0, -5.0));
-    // second section
-    points.push(v(4.0, 10.0));
-    points.push(v(4.0, 5.0));
-    points.push(v(4.0, -5.0));
-    points.push(v(2.0, 0.0));
-    points.push(v(2.0, 5.0));
-    // third section
-    points.push(v(1.0, -2.0));
-    points.push(v(2.0, -5.0));
-    points.push(v(4.0, -5.0));
-    points.push(v(4.0, -10.0));
-    points.push(v(-2.0, -10.0));
-    points.push(v(-2.0, -9.0));
-
-    let points: Vec<_> = points
-        .into_iter()
-        .map(|v| Vec3::new(v.x, v.y, 0.0))
-        .collect();
-
-    let mut uvs = Vec::new();
-    // first section
-    uvs.push(v(0.0, 1.0));
-    uvs.push(v(0.53, 10.0));
-    uvs.push(v(1.0, 0.66));
-    uvs.push(v(1.0, 0.33));
-    uvs.push(v(0.53, 0.0));
-    uvs.push(v(0.0, 0.0));
-    // second section
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    // third section
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-    uvs.push(v(0.0, 0.0));
-
-    let normals = vec![Vec3::Z; 17];
-
-    let mut indices: Vec<u16> = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5].into();
-    indices.extend_from_slice(&[6, 7, 10, 7, 9, 10, 7, 8, 9]);
-    indices.extend_from_slice(&[11, 12, 16, 12, 13, 14, 15, 12, 14, 15, 16, 12]);
-
-    let m = Mesh::new(
-        bevy::mesh::PrimitiveTopology::TriangleList,
-        RenderAssetUsages::all(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_indices(bevy::mesh::Indices::U16(indices.into()));
-    m
+fn predictor_marble_track_mirror() -> impl Scene {
+    let main_mesh = predictor_marble_track_mesh();
+    let vertices = main_mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+    let idx = match main_mesh.indices().unwrap() {
+        Indices::U16(idx) => idx
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|i| [i[0] as u32, i[1] as u32, i[2] as u32])
+            .collect(),
+        Indices::U32(idx) => idx.as_chunks::<3>().0.to_vec(),
+    };
+    let c = Collider::trimesh(
+        vertices
+            .as_float3()
+            .unwrap()
+            .into_iter()
+            .map(|v| Vec2::new(v[0], v[1]))
+            .collect(),
+        idx,
+    );
+    bsn! {
+        Transform::from_scale(Vec3::ONE * 20.0).with_translation(Vec3::X * 300.0)
+        Visibility
+        DespawnOnExit<SpectreStates>(SpectreStates::Puzzle)
+        Children[
+            Mesh2d(asset_value(main_mesh))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            c
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-9.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-8.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-7.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-6.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-5.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-4.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-3.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(-2.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            --
+            Transform::from_translation(Vec3::new(0.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * -0.33))
+            Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
+            Collider::rectangle(2.4, 0.1)
+            RigidBody::Static
+            PredictorTrackGate {
+                open_on: true
+            }
+            CollisionEventsEnabled
+            --
+            Transform::from_translation(Vec3::new(1.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * 0.33))
+            Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
+            Collider::rectangle(2.4, 0.1)
+            RigidBody::Static
+            PredictorTrackGate {
+                open_on: false
+            }
+            CollisionEventsEnabled
+            --
+            Transform::from_translation(Vec3::new(1.0, -1.5, 0.0))
+            // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
+            // MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.5, 0.4, 0.7)))
+            Collider::rectangle(2.0, 2.0)
+            RigidBody::Static
+            Sensor
+            CollisionEventsEnabled
+            --
+            Transform::from_translation(Vec3::new(3.0, -5.99, 0.0))
+            // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
+            // MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.5, 0.4, 0.7)))
+            Collider::rectangle(2.0, 2.0)
+            RigidBody::Static
+            Sensor
+            CollisionEventsEnabled
+        ]
+    }
 }
