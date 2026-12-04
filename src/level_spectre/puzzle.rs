@@ -13,7 +13,9 @@ pub struct PuzzlePlugin;
 impl Plugin for PuzzlePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(SpectreStates::Puzzle), setup_puzzle)
-            .add_systems(OnExit(SpectreStates::Puzzle), leave_puzzle);
+            .add_systems(OnExit(SpectreStates::Puzzle), leave_puzzle)
+            .add_observer(evaluate_if)
+            .add_observer(evaluate_if_predicted);
     }
 }
 
@@ -26,8 +28,41 @@ fn setup_puzzle(mut commands: Commands, mut gravity: ResMut<Gravity>) {
     commands.spawn_scene(probe_marble_track());
     commands.spawn_scene(secret_submit_input());
 }
+
 fn leave_puzzle(mut gravity: ResMut<Gravity>) {
     gravity.0 = Gravity::default().0;
+}
+
+#[derive(Event)]
+struct EvaluateIf {
+    result: bool,
+}
+
+#[derive(Event)]
+struct EvaluateIfPredicted {
+    result: bool,
+}
+
+#[derive(Component, FromTemplate)]
+struct BranchPredictor {
+    history: [bool; 3],
+    next: u8,
+}
+impl BranchPredictor {
+    fn register(&mut self, value: bool) {
+        self.history[self.next as usize] = value;
+        self.next += 1;
+        self.next %= 3;
+    }
+
+    fn predict(&self) -> bool {
+        let mut c = 0;
+        for v in &self.history {
+            c += (*v) as i32;
+        }
+
+        c >= 2
+    }
 }
 
 #[derive(Component, FromTemplate)]
@@ -91,6 +126,7 @@ fn decrement_button(
         text.0 = format!("{v}");
     }
 }
+
 fn increment_button(
     _: On<Activate>,
     mut marble_state: Single<&mut PredictorMarbleInput>,
@@ -127,7 +163,17 @@ struct PredictorTrackGate {
 }
 
 #[derive(Component, FromTemplate)]
+struct PredictorTrackGateMirror {
+    open_on: bool,
+}
+
+#[derive(Component, FromTemplate)]
 struct PredictorMarble {
+    value: u8,
+}
+
+#[derive(Component, FromTemplate)]
+struct PredictorMarbleMirror {
     value: u8,
 }
 
@@ -161,6 +207,9 @@ fn predictor_marble_track() -> impl Scene {
         Transform::from_scale(Vec3::ONE * 20.0)
         Visibility
         DespawnOnExit<SpectreStates>(SpectreStates::Puzzle)
+        BranchPredictor{
+            history: {[false, false, false]}
+        }
         Children[
             Mesh2d(asset_value(main_mesh))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
@@ -284,7 +333,7 @@ fn predictor_marble_track() -> impl Scene {
             RigidBody::Static
             Sensor
             CollisionEventsEnabled
-            on(eval_if)
+            on(evaluate_if_collision)
             --
             Transform::from_translation(Vec3::new(3.0, -5.99, 0.0))
             // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
@@ -293,52 +342,120 @@ fn predictor_marble_track() -> impl Scene {
             RigidBody::Static
             Sensor
             CollisionEventsEnabled
-            on(eval_not_if_reached)
+            on(end_of_not_if_reched)
         ]
     }
 }
 
 /// we spawn the marble on the predicted side and once that one moved to the end of one side, we open the correct gate
-fn eval_if(
+fn evaluate_if_collision(
     event: On<CollisionStart>,
     marble: Query<&PredictorMarble>,
-    mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
-    mut slots: Query<(Entity, &MemorySlot, &mut Visibility), Without<PredictorTrackGate>>,
     mut commands: Commands,
+    mut branch_predictor: Single<&mut BranchPredictor>,
 ) {
     if let Ok(marble) = marble.get(event.collider2) {
-        if marble.value < 8 {
-            if let Some(mut gate) = gates.iter_mut().find(|v| v.1.open_on) {
-                *gate.2 = Visibility::Hidden;
-                let _ = commands
-                    .get_entity(gate.0)
-                    .map(|mut v| {
-                        v.insert(Sensor);
-                    })
-                    .map_err(|e| warn!(error =? e, "Error"));
+        commands.spawn_scene(bsn! {
+            Mesh2d(asset_value(Circle::new(10.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.3, 0.2, 0.1)))
+            Collider::circle(10.0)
+            RigidBody::Dynamic
+            Transform::from_translation(Vec3::new(320.0, 0.0, 0.0))
+            PredictorMarbleMirror{
+                value: {marble.value}
             }
+        });
+        commands.trigger(EvaluateIfPredicted {
+            result: branch_predictor.predict(),
+        });
+        branch_predictor.register(marble.value < 8);
+        commands.delayed().secs(3.0).trigger(EvaluateIf {
+            result: marble.value < 8,
+        });
+    }
+}
 
-            if let Some(mut matching_slot) = slots.iter_mut().find(|s| s.1.index == marble.value) {
-                *matching_slot.2 = Visibility::Hidden;
-            }
-        } else {
-            if let Some(mut gate) = gates.iter_mut().find(|v| !v.1.open_on) {
-                *gate.2 = Visibility::Hidden;
-                let _ = commands
-                    .get_entity(gate.0)
-                    .map(|mut v| {
-                        v.insert(Sensor);
-                    })
-                    .map_err(|e| warn!(error =? e, "Error"));
-            }
+fn evaluate_if_predicted(
+    event: On<EvaluateIfPredicted>,
+    mut gates: Query<(Entity, &PredictorTrackGateMirror, &mut Visibility), Without<MemorySlot>>,
+    mut commands: Commands,
+) {
+    if event.result {
+        if let Some(mut gate) = gates.iter_mut().find(|v| v.1.open_on) {
+            *gate.2 = Visibility::Hidden;
+            let _ = commands
+                .get_entity(gate.0)
+                .map(|mut v| {
+                    v.insert(Sensor);
+                })
+                .map_err(|e| warn!(error =? e, "Error"));
+        }
+    } else {
+        if let Some(mut gate) = gates.iter_mut().find(|v| !v.1.open_on) {
+            *gate.2 = Visibility::Hidden;
+            let _ = commands
+                .get_entity(gate.0)
+                .map(|mut v| {
+                    v.insert(Sensor);
+                })
+                .map_err(|e| warn!(error =? e, "Error"));
         }
     }
 }
 
-fn eval_not_if_reached(
+fn evaluate_if(
+    event: On<EvaluateIf>,
+    mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+    mut commands: Commands,
+) {
+    if event.result {
+        if let Some(mut gate) = gates.iter_mut().find(|v| v.1.open_on) {
+            *gate.2 = Visibility::Hidden;
+            let _ = commands
+                .get_entity(gate.0)
+                .map(|mut v| {
+                    v.insert(Sensor);
+                })
+                .map_err(|e| warn!(error =? e, "Error"));
+        }
+    } else {
+        if let Some(mut gate) = gates.iter_mut().find(|v| !v.1.open_on) {
+            *gate.2 = Visibility::Hidden;
+            let _ = commands
+                .get_entity(gate.0)
+                .map(|mut v| {
+                    v.insert(Sensor);
+                })
+                .map_err(|e| warn!(error =? e, "Error"));
+        }
+    }
+}
+
+fn end_of_not_if_reched(
     _: On<CollisionStart>,
     marble: Single<(Entity, &PredictorMarble)>,
     mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+    mut commands: Commands,
+) {
+    let _ = commands
+        .get_entity(marble.0)
+        .map(|mut v| v.despawn())
+        .map_err(|e| warn!(error =? e, "Error"));
+    for mut g in &mut gates {
+        *g.2 = Visibility::Inherited;
+        let _ = commands
+            .get_entity(g.0)
+            .map(|mut v| {
+                v.remove::<Sensor>();
+            })
+            .map_err(|e| warn!(error =? e, "Error"));
+    }
+}
+
+fn end_of_not_if_reched_mirror(
+    _: On<CollisionStart>,
+    marble: Single<(Entity, &PredictorMarbleMirror)>,
+    mut gates: Query<(Entity, &PredictorTrackGateMirror, &mut Visibility), Without<MemorySlot>>,
     mut commands: Commands,
 ) {
     let _ = commands
@@ -363,13 +480,38 @@ fn marble_reached_slot(
     mut commands: Commands,
     mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
 ) {
-    if let Ok(mut slot) = slots.get_mut(event.collider1) {
+    if let Ok(slot) = slots.get_mut(event.collider1) {
         if marble.1.value == slot.1.index {
             let _ = commands
                 .get_entity(marble.0)
                 .map(|mut v| v.despawn())
                 .map_err(|e| warn!(error =? e, "Error"));
-            *slot.2 = Visibility::Inherited;
+            for mut g in &mut gates {
+                *g.2 = Visibility::Inherited;
+                let _ = commands
+                    .get_entity(g.0)
+                    .map(|mut v| {
+                        v.remove::<Sensor>();
+                    })
+                    .map_err(|e| warn!(error =? e, "Error"));
+            }
+        }
+    }
+}
+
+fn marble_reached_slot_mirror(
+    event: On<CollisionStart>,
+    mut slots: Query<(Entity, &MemorySlot, &mut Visibility), Without<PredictorTrackGate>>,
+    marble: Single<(Entity, &PredictorMarbleMirror)>,
+    mut commands: Commands,
+    mut gates: Query<(Entity, &PredictorTrackGateMirror, &mut Visibility), Without<MemorySlot>>,
+) {
+    if let Ok(slot) = slots.get_mut(event.collider1) {
+        if marble.1.value == slot.1.index || (slot.1.index > 7 && marble.1.value > 7) {
+            let _ = commands
+                .get_entity(marble.0)
+                .map(|mut v| v.despawn())
+                .map_err(|e| warn!(error =? e, "Error"));
             for mut g in &mut gates {
                 *g.2 = Visibility::Inherited;
                 let _ = commands
@@ -427,55 +569,106 @@ fn predictor_marble_track_mirror() -> impl Scene {
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 0
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-8.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 1
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-7.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 2
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-6.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 3
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-5.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 4
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-4.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 5
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-3.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::WHITE))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 6
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(-2.5, -9.5, 0.0))
             Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
             Collider::rectangle(1.0, 1.0)
             RigidBody::Static
+            MemorySlot{
+                index: 7
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
+            --
+            Transform::from_translation(Vec3::new(-10.5, -9.5, 0.0))
+            Mesh2d(asset_value(Rectangle::new(1.0, 1.0)))
+            MeshMaterial2d<ColorMaterial>(asset_value(Color::BLACK))
+            Collider::rectangle(1.0, 1.0)
+            RigidBody::Static
+            MemorySlot{
+                index: 8 // catch all
+            }
+            CollisionEventsEnabled
+            on(marble_reached_slot_mirror)
             --
             Transform::from_translation(Vec3::new(0.5, -1.4, 0.0)).with_rotation(Quat::from_rotation_z(PI * -0.33))
             Mesh2d(asset_value(Rectangle::new(2.4, 0.1)))
             MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
             Collider::rectangle(2.4, 0.1)
             RigidBody::Static
-            PredictorTrackGate {
+            PredictorTrackGateMirror {
                 open_on: true
             }
             CollisionEventsEnabled
@@ -485,17 +678,9 @@ fn predictor_marble_track_mirror() -> impl Scene {
             MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.1, 0.4, 0.7)))
             Collider::rectangle(2.4, 0.1)
             RigidBody::Static
-            PredictorTrackGate {
+            PredictorTrackGateMirror {
                 open_on: false
             }
-            CollisionEventsEnabled
-            --
-            Transform::from_translation(Vec3::new(1.0, -1.5, 0.0))
-            // Mesh2d(asset_value(Rectangle::new(2.0, 2.0)))
-            // MeshMaterial2d<ColorMaterial>(asset_value(Color::srgb(0.5, 0.4, 0.7)))
-            Collider::rectangle(2.0, 2.0)
-            RigidBody::Static
-            Sensor
             CollisionEventsEnabled
             --
             Transform::from_translation(Vec3::new(3.0, -5.99, 0.0))
@@ -505,6 +690,7 @@ fn predictor_marble_track_mirror() -> impl Scene {
             RigidBody::Static
             Sensor
             CollisionEventsEnabled
+            on(end_of_not_if_reched_mirror)
         ]
     }
 }
