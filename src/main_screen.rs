@@ -14,14 +14,15 @@ impl Plugin for MainScreenPlugin {
 }
 
 fn level_select(
-    mut _rng: Single<&mut WyRand, With<GlobalRng>>,
+    mut rng: Single<&mut WyRand, With<GlobalRng>>,
+
     mut next: ResMut<NextState<Screen>>,
     args: Res<CliArgsResource>,
 ) {
     let level = if let Some(level) = args.args.level {
         level
     } else {
-        _rng.next_u32() % 2
+        rng.next_u32() % 2
     };
     match level {
         0 => next.set(Screen::Level1),
