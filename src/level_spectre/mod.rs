@@ -17,7 +17,6 @@ use crate::{
 };
 mod dialogue;
 mod puzzle;
-mod puzzle_mesh;
 mod screenspace_blink;
 mod story_visuals;
 
