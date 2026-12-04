@@ -1,6 +1,12 @@
+use std::time::Duration;
+
 use avian2d::prelude::*;
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
 use bevy::ui_widgets::{Activate, Button};
+use bevy_rand::global::GlobalRng;
+use bevy_rand::prelude::WyRand;
+use rand_core::Rng;
 
 use crate::level_spectre::SpectreStates;
 use crate::level_spectre::puzzle::predictor_scenes::{
@@ -14,16 +20,23 @@ pub struct PuzzlePlugin;
 
 impl Plugin for PuzzlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(SpectreStates::Puzzle), setup_puzzle)
+        app.add_plugins(UiMaterialPlugin::<ProbeDisplayShader>::default())
+            .add_systems(OnEnter(SpectreStates::Puzzle), setup_puzzle)
             .add_systems(OnExit(SpectreStates::Puzzle), leave_puzzle)
+            .add_systems(Update, sync_fills.run_if(in_state(SpectreStates::Puzzle)))
             .add_observer(evaluate_if)
             .add_observer(evaluate_if_predicted);
     }
 }
 
-fn setup_puzzle(mut commands: Commands, mut gravity: ResMut<Gravity>) {
+fn setup_puzzle(
+    mut commands: Commands,
+    mut gravity: ResMut<Gravity>,
+    mut rng: Single<&mut WyRand, With<GlobalRng>>,
+) {
     gravity.0 = Vec2::new(0.0, -100.0);
     commands.spawn((Camera2d::default(), DespawnOnExit(SpectreStates::Puzzle)));
+    commands.spawn_scene(secret(&mut rng));
     commands.spawn_scene(predictor_marble_input());
     commands.spawn_scene(predictor_marble_track());
     commands.spawn_scene(predictor_marble_track_mirror());
@@ -33,6 +46,44 @@ fn setup_puzzle(mut commands: Commands, mut gravity: ResMut<Gravity>) {
 
 fn leave_puzzle(mut gravity: ResMut<Gravity>) {
     gravity.0 = Gravity::default().0;
+}
+
+#[derive(Component, FromTemplate)]
+struct Secret {
+    value: [u8; 6],
+}
+
+#[derive(Component, FromTemplate)]
+struct Cache {
+    ring: [Option<u8>; 3],
+    next: usize,
+}
+
+impl Cache {
+    fn load(&mut self, i: u8) {
+        self.ring[self.next] = Some(i);
+        self.next += 1;
+        self.next %= 3;
+    }
+    fn clear(&mut self) {
+        self.ring = [None; 3];
+        self.next = 0;
+    }
+    fn contains(&self, v: u8) -> bool {
+        self.ring.contains(&Some(v))
+    }
+}
+
+fn secret(rng: &mut WyRand) -> impl Scene {
+    let mut secret = [0u8; 6];
+    for s in &mut secret {
+        *s = (rng.next_u32() as u8) % 10
+    }
+    bsn! {
+        Secret{value: secret}
+        DespawnOnExit::<SpectreStates>(SpectreStates::Puzzle)
+        Cache
+    }
 }
 
 #[derive(Event)]
@@ -273,6 +324,7 @@ fn marble_reached_slot(
     marble: Single<(Entity, &PredictorMarble)>,
     mut commands: Commands,
     mut gates: Query<(Entity, &PredictorTrackGate, &mut Visibility), Without<MemorySlot>>,
+    mut cache: Single<&mut Cache>,
 ) {
     if let Ok(slot) = slots.get_mut(event.collider1) {
         if marble.1.value == slot.1.index {
@@ -289,6 +341,7 @@ fn marble_reached_slot(
                     })
                     .map_err(|e| warn!(error =? e, "Error"));
             }
+            cache.load(marble.1.value);
         }
     }
 }
@@ -299,6 +352,7 @@ fn marble_reached_slot_mirror(
     marble: Single<(Entity, &PredictorMarbleMirror)>,
     mut commands: Commands,
     mut gates: Query<(Entity, &PredictorTrackGateMirror, &mut Visibility), Without<MemorySlot>>,
+    mut secret: Single<(&Secret, &mut Cache)>,
 ) {
     if let Ok(slot) = slots.get_mut(event.collider1) {
         if marble.1.value == slot.1.index || (slot.1.index > 7 && marble.1.value > 7) {
@@ -315,13 +369,20 @@ fn marble_reached_slot_mirror(
                     })
                     .map_err(|e| warn!(error =? e, "Error"));
             }
+            if marble.1.value < 8 {
+                secret.1.load(marble.1.value);
+            } else {
+                let index = marble.1.value - 8;
+                let l = secret.0.value[index as usize];
+                secret.1.load(l);
+            }
         }
     }
 }
 
 #[derive(Component, FromTemplate)]
 struct ProbeButton {
-    _index: u8,
+    index: u8,
 }
 
 fn probe_marble_track() -> impl Scene {
@@ -332,11 +393,10 @@ fn probe_marble_track() -> impl Scene {
             position_type: PositionType::Absolute,
             bottom: px(150),
             left: px(40),
-            width: px(200),
+            width: px(220),
             height: px(60),
             flex_direction: FlexDirection::Column
         }
-        PredictorMarbleInput
         Children[
             Node {
                 flex_direction: FlexDirection::Row
@@ -364,6 +424,15 @@ fn probe_marble_track() -> impl Scene {
                 --
                 @probe_button(element_width, 9)
                 --
+                Node{
+                    width: element_width,
+                    justify_content: JustifyContent::Center
+                }
+                Children[
+                    Button
+                    Text(format!("c"))
+                    on(|_: On<Activate>, mut cache: Single<&mut Cache>| cache.clear())
+                ]
             ]
             --
             Node{
@@ -371,12 +440,26 @@ fn probe_marble_track() -> impl Scene {
                 height: px(20),
             }
             Children[
-                Node{
-                    width: element_width,
-                }
-                Button
-                ImageNode{color: Color::srgb(0.3, 0.2, 0.9)}
-                on(spawn_marble)
+                @probe_display(element_width, 0)
+                --
+                @probe_display(element_width, 1)
+                --
+                @probe_display(element_width, 2)
+                --
+                @probe_display(element_width, 3)
+                --
+                @probe_display(element_width, 4)
+                --
+                @probe_display(element_width, 5)
+                --
+                @probe_display(element_width, 6)
+                --
+                @probe_display(element_width, 7)
+                --
+                @probe_display(element_width, 8)
+                --
+                @probe_display(element_width, 9)
+                --
             ]
         ]
     }
@@ -384,22 +467,83 @@ fn probe_marble_track() -> impl Scene {
 
 fn probe_button(width: Val, index: u8) -> impl Scene {
     bsn! {
-    Node{
-        width: width,
-        justify_content: JustifyContent::Center
-    }
-    Children[
-        Button
-        Text(format!("{index}"))
-        ProbeButton{
-            _index: index
+        Node{
+            width: width,
+            justify_content: JustifyContent::Center
         }
-        on(click_probe)
-    ]
+        Children[
+            Button
+            Text(format!("{index}"))
+            ProbeButton{
+                index: index
+            }
+            on(click_probe)
+        ]
     }
 }
 
-fn click_probe(_event: On<Activate>) {}
+#[derive(Component, FromTemplate)]
+struct ProbeDisplay {
+    index: u8,
+    timer: Timer,
+}
+
+fn probe_display(width: Val, index: u8) -> impl Scene {
+    bsn! {
+        Node{
+            width: width,
+        }
+        ProbeDisplay{
+            index: index
+        }
+        MaterialNode<ProbeDisplayShader>(asset_value(ProbeDisplayShader{
+            fill: 0.4
+        }))
+    }
+}
+
+#[derive(AsBindGroup, Asset, TypePath, Debug, Clone)]
+struct ProbeDisplayShader {
+    #[uniform(0)]
+    fill: f32,
+}
+impl UiMaterial for ProbeDisplayShader {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        "spectre/shaders/probe.wesl".into()
+    }
+}
+
+fn sync_fills(
+    displays: Query<(&mut ProbeDisplay, &MaterialNode<ProbeDisplayShader>)>,
+    mut materials: ResMut<Assets<ProbeDisplayShader>>,
+    time: Res<Time>,
+) {
+    for (mut d, m) in displays {
+        if d.timer.is_finished() {
+            continue;
+        }
+        d.timer.tick(time.delta());
+        if let Some(mut m) = materials.get_mut(m.id()) {
+            m.fill = d.timer.fraction();
+        }
+    }
+}
+
+fn click_probe(
+    event: On<Activate>,
+    buttons: Query<&ProbeButton>,
+    mut displays: Query<&mut ProbeDisplay>,
+    secret: Single<(&Secret, &mut Cache)>,
+) {
+    let b = buttons.get(event.entity).unwrap();
+    let mut d = displays.iter_mut().find(|v| v.index == b.index).unwrap();
+    if secret.1.contains(d.index) {
+        d.timer = Timer::new(Duration::from_secs(0), TimerMode::Once);
+    } else {
+        d.timer = Timer::new(Duration::from_secs(4), TimerMode::Once);
+    }
+    // secret.1.load(d.index);
+}
 
 fn secret_submit_input() -> impl Scene {
     bsn! {}
