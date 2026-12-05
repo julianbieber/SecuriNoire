@@ -10,10 +10,8 @@ impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(StoryDialgue::new())
             .add_systems(OnEnter(SpectreStates::Story), create_dialogue)
-            .add_systems(
-                FixedUpdate,
-                (update_text, next_dialogue).run_if(in_state(SpectreStates::Story)),
-            );
+            .add_observer(update_text)
+            .add_observer(on_line_finished);
     }
 }
 
@@ -55,55 +53,82 @@ fn create_dialogue(mut commands: Commands) {
 
         ]
     });
+    commands.trigger(NextWord);
 }
 
-fn next_dialogue(
-    keys: Res<ButtonInput<KeyCode>>,
+fn on_line_finished(
+    _: On<LineFinished>,
     mut text: Single<&mut DialogueBoxMarker>,
     story: Res<StoryDialgue>,
+    mut next: ResMut<NextState<SpectreStates>>,
+    mut commands: Commands,
 ) {
-    if keys.just_pressed(KeyCode::Enter) {
-        text.current += 1;
-        text.current = text.current.min(story.blocks.len() - 1);
-        text.in_current = 0;
+    if story.last_block(text.current) {
+        next.set(SpectreStates::Puzzle);
+    } else {
+        commands.trigger(NextWord);
     }
+    text.current += 1;
+    text.current = text.current.min(story.blocks.len() - 1);
+    text.in_current = 0;
 }
 
+#[derive(Event)]
+struct NextWord;
+
 fn update_text(
+    _: On<NextWord>,
     mut text: Single<(&mut Text, &mut DialogueBoxMarker)>,
     mut who: Single<(&mut Text, &DialogueWhoMarker), Without<DialogueBoxMarker>>,
     story: Res<StoryDialgue>,
-    time: Res<Time>,
-    mut next: ResMut<NextState<SpectreStates>>,
+    mut commands: Commands,
 ) {
-    let current = &story.blocks[text.1.current];
-    let n = text.1.in_current;
-    let end = current
-        .text
-        .match_indices(' ')
-        .nth(n)
-        .map_or(current.text.len(), |(i, _)| i);
-
+    let (who_current, content) = story.at(text.1.current, text.1.in_current);
     text.0.0.clear();
-    text.0.0.push_str(&current.text[..end]);
-
-    text.1.timer.tick(time.delta());
-    if text.1.timer.just_finished() {
-        text.1.timer.reset();
-        text.1.in_current += 1;
-    }
+    text.0.0.push_str(content);
 
     who.0.0.clear();
-    who.0.0.push_str(current.who);
+    who.0.0.push_str(who_current);
 
-    if end == current.text.len() && text.1.current == story.blocks.len() - 1 {
-        next.set(SpectreStates::Puzzle);
+    text.1.timer.reset();
+    if story.finished_block(text.1.current, text.1.in_current) {
+        commands.delayed().secs(1.0).trigger(LineFinished);
+    } else {
+        text.1.in_current += 1;
+        commands.delayed().secs(0.1).trigger(NextWord);
     }
 }
+
+#[derive(Event)]
+struct LineFinished;
 
 #[derive(Resource)]
 struct StoryDialgue {
     blocks: Vec<StoryBlock>,
+}
+
+impl StoryDialgue {
+    fn at(&self, block: usize, word: usize) -> (&'static str, &'static str) {
+        let block = block.min(self.blocks.len() - 1);
+        let block = &self.blocks[block];
+        let end = block
+            .text
+            .match_indices(' ')
+            .nth(word)
+            .map_or(block.text.len(), |(i, _)| i);
+
+        (block.who, &block.text[..end])
+    }
+
+    fn finished_block(&self, block: usize, word: usize) -> bool {
+        let block = block.min(self.blocks.len() - 1);
+        let block = &self.blocks[block];
+        block.text.match_indices(' ').nth(word).is_none()
+    }
+
+    fn last_block(&self, block: usize) -> bool {
+        block >= self.blocks.len() - 1
+    }
 }
 
 struct StoryBlock {
