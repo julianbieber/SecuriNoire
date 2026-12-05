@@ -7,6 +7,7 @@ use bevy::{
 use crate::{
     level_spectre::{
         dialogue::DialoguePlugin,
+        finish::FinishPlugin,
         puzzle::PuzzlePlugin,
         screenspace_blink::{
             BlinkEffect, BlinkTimer, blink_effect, blink_events, blink_regularily,
@@ -16,6 +17,7 @@ use crate::{
     screens::Screen,
 };
 mod dialogue;
+mod finish;
 mod puzzle;
 mod screenspace_blink;
 mod story_visuals;
@@ -26,6 +28,7 @@ impl Plugin for LevelSpectrePlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<SpectreStates>()
             .add_plugins(PuzzlePlugin)
+            .add_plugins(FinishPlugin)
             .insert_resource(BlinkTimer(Timer::new(
                 Duration::from_secs(5),
                 TimerMode::Repeating,
@@ -58,6 +61,7 @@ pub enum SpectreStates {
     Story,
     _Discover,
     Puzzle,
+    Finish,
 }
 
 fn init_state(mut next: ResMut<NextState<SpectreStates>>) {
