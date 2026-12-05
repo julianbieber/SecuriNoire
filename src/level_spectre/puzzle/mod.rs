@@ -545,6 +545,135 @@ fn click_probe(
     // secret.1.load(d.index);
 }
 
+#[derive(Component, FromTemplate)]
+struct SecretInputBox {
+    index: u8,
+    value: u8,
+}
+
+#[derive(Component, FromTemplate)]
+struct SecretInputIndex {
+    index: u8,
+}
+
 fn secret_submit_input() -> impl Scene {
-    bsn! {}
+    let element_width = px(20);
+    bsn! {
+        DespawnOnExit<SpectreStates>(SpectreStates::Puzzle)
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: px(150),
+            right: px(40),
+            width: px(220),
+            height: px(60),
+            flex_direction: FlexDirection::Row
+        }
+        Children[
+            @secret_digit(element_width, 0)
+            --
+            @secret_digit(element_width, 1)
+            --
+            @secret_digit(element_width, 2)
+            --
+            @secret_digit(element_width, 3)
+            --
+            @secret_digit(element_width, 4)
+            --
+            @secret_digit(element_width, 5)
+            --
+            Node {
+                flex_direction: FlexDirection::Column
+                width: element_width,
+                justify_content: JustifyContent::Center
+            }
+            Children[
+                Button
+                Text("Submit")
+                on(submit_secret)
+            ]
+        ]
+    }
+}
+
+fn secret_digit(element_width: Val, index: u8) -> impl Scene {
+    bsn! {
+            Node {
+                flex_direction: FlexDirection::Column
+                height: px(60),
+                width: element_width,
+                margin: {px(10).right()},
+            }
+            Children[
+                Button
+                SecretInputIndex{
+                    index
+                }
+                Text("+")
+                on(increment_digit)
+                --
+                Text("0")
+                SecretInputBox{
+                    index,
+                    value: 0
+                }
+                --
+                Button
+                SecretInputIndex{
+                    index
+                }
+                Text("-")
+                on(decrement_digit)
+            ]
+    }
+}
+fn increment_digit(
+    event: On<Activate>,
+    indices: Query<&SecretInputIndex>,
+    mut boxes: Query<(&mut Text, &mut SecretInputBox)>,
+) {
+    let index = indices.get(event.entity).unwrap();
+    let (mut text, mut value) = boxes.iter_mut().find(|v| v.1.index == index.index).unwrap();
+    value.value += 1;
+    value.value %= 10;
+    let value = value.value;
+
+    text.0 = format!("{value}");
+}
+
+fn decrement_digit(
+    event: On<Activate>,
+    indices: Query<&SecretInputIndex>,
+    mut boxes: Query<(&mut Text, &mut SecretInputBox)>,
+) {
+    let index = indices.get(event.entity).unwrap();
+    let (mut text, mut value) = boxes.iter_mut().find(|v| v.1.index == index.index).unwrap();
+    if value.value > 0 {
+        value.value -= 1;
+        value.value %= 10;
+    } else {
+        value.value = 9;
+    }
+    let value = value.value;
+
+    text.0 = format!("{value}");
+}
+
+fn submit_secret(
+    _: On<Activate>,
+    values: Query<&SecretInputBox>,
+    secret: Single<&Secret>,
+    mut next: ResMut<NextState<SpectreStates>>,
+) {
+    let mut values: Vec<_> = values.iter().collect();
+    values.sort_unstable_by_key(|v| v.index);
+    let mut matching = true;
+    for (v, s) in values.iter().zip(secret.value.iter()) {
+        if v.value != *s {
+            matching = false;
+            break;
+        }
+    }
+    if matching {
+        next.set(SpectreStates::Finish);
+    }
 }
