@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use avian2d::prelude::*;
+use bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::ui_widgets::{Activate, Button};
@@ -12,18 +13,24 @@ use crate::level_spectre::SpectreStates;
 use crate::level_spectre::puzzle::predictor_scenes::{
     predictor_marble_input, predictor_marble_track, predictor_marble_track_mirror,
 };
+use crate::level_spectre::puzzle::screenspace_effect::PuzzleEffect;
 
 mod predictor_scenes;
 mod puzzle_mesh;
+mod screenspace_effect;
 
 pub struct PuzzlePlugin;
 
 impl Plugin for PuzzlePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiMaterialPlugin::<ProbeDisplayShader>::default())
+            .add_plugins(FullscreenMaterialPlugin::<PuzzleEffect>::default())
             .add_systems(OnEnter(SpectreStates::Puzzle), setup_puzzle)
             .add_systems(OnExit(SpectreStates::Puzzle), leave_puzzle)
-            .add_systems(Update, sync_fills.run_if(in_state(SpectreStates::Puzzle)))
+            .add_systems(
+                Update,
+                (sync_fills, update_puzzle_effect).run_if(in_state(SpectreStates::Puzzle)),
+            )
             .add_observer(evaluate_if)
             .add_observer(evaluate_if_predicted);
     }
@@ -35,13 +42,21 @@ fn setup_puzzle(
     mut rng: Single<&mut WyRand, With<GlobalRng>>,
 ) {
     gravity.0 = Vec2::new(0.0, -100.0);
-    commands.spawn((Camera2d::default(), DespawnOnExit(SpectreStates::Puzzle)));
+    commands.spawn((
+        Camera2d::default(),
+        DespawnOnExit(SpectreStates::Puzzle),
+        PuzzleEffect::default(),
+    ));
     commands.spawn_scene(secret(&mut rng));
     commands.spawn_scene(predictor_marble_input());
     commands.spawn_scene(predictor_marble_track());
     commands.spawn_scene(predictor_marble_track_mirror());
     commands.spawn_scene(probe_marble_track());
     commands.spawn_scene(secret_submit_input());
+}
+
+fn update_puzzle_effect(time: Res<Time>, mut effect: Single<&mut PuzzleEffect>) {
+    effect.time = time.elapsed_secs();
 }
 
 fn leave_puzzle(mut gravity: ResMut<Gravity>) {
